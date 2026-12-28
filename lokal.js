@@ -16,12 +16,29 @@ const assets={async upload(b){const id=neueId();await legBild(id,b);return{id}},
 self.claude={use:async n=>n=='db'?db:n=='assets'?assets:null};
 const b64=b=>new Promise((ja,nein)=>{const r=new FileReader;r.onload=()=>ja(r.result.split(',')[1]);r.onerror=()=>nein(r.error);r.readAsDataURL(b)});
 self.lokal={url:id=>urls.get(id)||'',
- async export(){await bereit;const b={};for(const [id,u] of urls)b[id]=await b64(await(await fetch(u)).blob());return new Blob([JSON.stringify({app:'mein-e39',v:1,docs:Object.fromEntries(docs),bilder:b})],{type:'application/json'})},
+ async export(){await bereit;const b={};for(const [id,u] of urls)b[id]=await b64(await(await fetch(u)).blob());return new Blob([JSON.stringify({app:'mein-e39',v:1,docs:Object.fromEntries([...docs].filter(([k])=>!k.startsWith('sync/'))),bilder:b,sync:docs.get('sync/stand')?.d})],{type:'application/json'})},
  // Neuere Fassung gewinnt, nichts wird gelöscht
  async import(text){await bereit;const j=JSON.parse(text);if(j?.app!='mein-e39'||typeof j.docs!='object')throw 0;let n=0;
   for(const [p,v] of Object.entries(j.docs)){if(!/^(teile|arbeiten|auto)\/[\w.-]+$/.test(p)||typeof v?.d!='object'||!(+v.t>0))continue;if(docs.has(p)&&docs.get(p).t>=v.t)continue;
    for(const i of Array.isArray(v.d.bilder)?v.d.bilder:[])if(!urls.has(i)&&typeof j.bilder?.[i]=='string')await legBild(i,new Blob([Uint8Array.from(atob(j.bilder[i]),c=>c.charCodeAt(0))],{type:'image/jpeg'}));
    await schreib(p,v.d,+v.t);n++}
+  if(j.sync?.code&&!docs.has('sync/stand'))await schreib('sync/stand',j.sync);
   return n}};
+// Abgleich: holt verschlüsselte Einträge aus d/. Eigene Änderungen und Löschungen auf dem Gerät bleiben erhalten.
+const holen=async(name,k,o)=>{const r=await fetch('d/'+name,o);if(!r.ok)throw{code:'netz'};const b=new Uint8Array(await r.arrayBuffer());
+ try{return await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},k,b.slice(12))}catch{throw{code:'code'}}};
+let lauf;const gleich=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const abgleich=async neu=>{await bereit;const st=klon(docs.get('sync/stand')?.d||{gesehen:{}});if(neu)st.code=neu;if(!st.code)return 0;
+ let roh;try{roh=Uint8Array.from(atob(st.code.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))}catch{throw{code:'code'}}if(roh.length!=16)throw{code:'code'};
+ const k=await crypto.subtle.importKey('raw',roh,'AES-GCM',false,['decrypt']);
+ const j=JSON.parse(new TextDecoder().decode(await holen('index.bin',k,{cache:'no-cache'})));let n=0,offen=0;
+ for(const [p,v] of Object.entries(j.docs)){const alt=st.gesehen[p];if(alt&&alt.t>=v.t)continue;
+  if(!alt||docs.has(p)){try{for(const i of v.d.bilder||[])if(!urls.has(i))await legBild(i,new Blob([await holen(i+'.bin',k)],{type:'image/jpeg'}))}catch{offen++;continue}
+   const da=docs.get(p)?.d,d={...da};for(const f in v.d)if(!da||(alt?!gleich(alt.d[f],v.d[f]):da[f]===undefined))d[f]=v.d[f];
+   if(!da||!gleich(da,d)){await schreib(p,d);n++}}
+  st.gesehen[p]=v}
+ await schreib('sync/stand',st);if(offen&&!n)throw{code:'netz'};return n};
+self.lokal.verbunden=()=>!!docs.get('sync/stand')?.d.code;
+self.lokal.abgleich=neu=>lauf||=abgleich(neu).finally(()=>lauf=null);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
