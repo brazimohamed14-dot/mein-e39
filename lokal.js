@@ -34,7 +34,8 @@ const abgleich=async neu=>{await bereit;const st=klon(docs.get('sync/stand')?.d|
  const j=JSON.parse(new TextDecoder().decode(await holen('index.bin',k,{cache:'no-cache'})));let n=0,offen=0;
  for(const [p,v] of Object.entries(j.docs)){const alt=st.gesehen[p];if(alt&&alt.t>=v.t)continue;
   if(!alt||docs.has(p)){try{for(const i of v.d.bilder||[])if(!urls.has(i))await legBild(i,new Blob([await holen(i+'.bin',k)],{type:'image/jpeg'}))}catch{offen++;continue}
-   const da=docs.get(p)?.d,d={...da};for(const f in v.d)if(!da||(alt?!gleich(alt.d[f],v.d[f]):da[f]===undefined))d[f]=v.d[f];
+   // 1798499534243: Zeitstempel der Startdatei, also auf dem Gerät noch unverändert
+   const da=docs.get(p)?.d,roh0=!alt&&docs.get(p)?.t==1798499534243,d={...da};for(const f in v.d)if(!da||roh0||(alt?!gleich(alt.d[f],v.d[f]):da[f]===undefined))d[f]=v.d[f];
    if(!da||!gleich(da,d)){await schreib(p,d);n++}}
   st.gesehen[p]=v}
  await schreib('sync/stand',st);if(offen&&!n)throw{code:'netz'};return n};
